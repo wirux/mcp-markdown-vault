@@ -88,12 +88,19 @@ function sanitize(input: string): string {
     throw new InvalidNotePathError(input);
   }
 
-  // Decode percent-encoded characters (handles double-encoding too)
+  // Decode percent-encoded characters (handles double-encoding too).
+  // A literal '%' that is not a valid escape sequence (for example
+  // "150%-strategy.md") makes decodeURIComponent throw; keep the string as-is
+  // and stop decoding instead of rejecting a valid file name.
   let decoded = input;
   let prev: string;
   do {
     prev = decoded;
-    decoded = decodeURIComponent(decoded);
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
   } while (decoded !== prev);
 
   // Normalize backslashes to forward slashes
