@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -134,5 +134,29 @@ describe("PersistedFlatVectorStore", () => {
     const store2 = new PersistedFlatVectorStore(tmpVault, "test-model", 2);
     await store2.load();
     expect(await store2.size()).toBe(1); // the original survived
+  });
+
+  it("load() writes nothing to stdout — stdout is the stdio transport's JSON-RPC channel", async () => {
+    const store1 = new PersistedFlatVectorStore(tmpVault, "test-model", 2);
+    await store1.upsert({
+      docPath: "file1.md",
+      chunks: [{ chunkId: "c1", vector: [1, 0], text: "hello", headingPath: [] }],
+    });
+    await store1.save();
+
+    const stdoutSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const store2 = new PersistedFlatVectorStore(tmpVault, "test-model", 2);
+      await store2.load();
+
+      expect(stdoutSpy).not.toHaveBeenCalled();
+      expect(stderrSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Loaded 1 chunks from disk"),
+      );
+    } finally {
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+    }
   });
 });

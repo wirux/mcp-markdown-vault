@@ -87,7 +87,9 @@ export class PersistedFlatVectorStore implements IVectorStore {
           vector,
         });
       }
-      console.log(`[PersistedFlatVectorStore] Loaded ${meta.chunks.length} chunks from disk`);
+      // stderr, never stdout: under the stdio transport stdout is the
+      // JSON-RPC channel and any non-JSON line breaks the client's parser.
+      console.error(`[PersistedFlatVectorStore] Loaded ${meta.chunks.length} chunks from disk`);
     } catch (err: any) {
       if (err.code !== "ENOENT") {
         console.warn(`[PersistedFlatVectorStore] Failed to load index, starting fresh: ${err.message}`);
