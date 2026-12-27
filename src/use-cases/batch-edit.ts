@@ -10,6 +10,17 @@ import { FuzzyMatcher } from "./fuzzy-match.js";
 import { FreeformEditor } from "./freeform-editor.js";
 import { DryRunEditor } from "./dry-run-edit.js";
 
+/**
+ * YAML 1.2 core schema for frontmatter.
+ *
+ * js-yaml's default schema includes the timestamp type, so an unquoted
+ * `created: 2026-09-03` loads as a Date and dumps back as
+ * `2026-09-03T00:00:00.000Z` — silently rewriting keys the edit never
+ * touched. The core schema keeps such values as strings and round-trips
+ * them unchanged.
+ */
+const FRONTMATTER_YAML = { schema: yaml.CORE_SCHEMA } as const;
+
 const MAX_OPERATIONS = 50;
 
 /** Pojedyncza operacja edycji w batch. */
@@ -176,17 +187,17 @@ export class BatchEditService {
       const yamlNode = tree.children.find((n) => n.type === "yaml");
 
       if (yamlNode && yamlNode.type === "yaml") {
-        const existing = yaml.load(yamlNode.value);
+        const existing = yaml.load(yamlNode.value, FRONTMATTER_YAML);
         const merged = Object.assign(
           {},
           typeof existing === "object" && existing !== null ? existing : {},
           data,
         );
-        yamlNode.value = yaml.dump(merged).trimEnd();
+        yamlNode.value = yaml.dump(merged, FRONTMATTER_YAML).trimEnd();
       } else {
         tree.children.unshift({
           type: "yaml",
-          value: yaml.dump(data).trimEnd(),
+          value: yaml.dump(data, FRONTMATTER_YAML).trimEnd(),
         });
       }
 

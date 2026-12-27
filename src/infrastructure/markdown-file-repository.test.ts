@@ -131,3 +131,64 @@ describe("updateFrontmatter", () => {
     expect(result).toContain("* item 2");
   });
 });
+
+// ── Frontmatter scalar fidelity (issue #49) ──────────────────────
+
+describe("MarkdownFileRepository — frontmatter scalar fidelity", () => {
+  const withDates = [
+    "---",
+    "title: Page",
+    "created: 2026-09-03",
+    "updated: 2026-09-14 10:30:00",
+    "tags: [a, b]",
+    "---",
+    "",
+    "# Body",
+    "",
+  ].join("\n");
+
+  it("reads an unquoted date as a string, not a Date", async () => {
+    await fs.writeFile(path.join(vaultDir, "dated.md"), withDates);
+
+    const data = await repo.readFrontmatter("dated.md");
+
+    expect(data["created"]).toBe("2026-09-03");
+    expect(data["created"]).not.toBeInstanceOf(Date);
+  });
+
+  it("leaves untouched date keys byte-identical when merging an unrelated key", async () => {
+    await fs.writeFile(path.join(vaultDir, "dated.md"), withDates);
+
+    await repo.updateFrontmatter("dated.md", { status: "published" });
+
+    const result = await fs.readFile(path.join(vaultDir, "dated.md"), "utf-8");
+    expect(result).toContain("created: 2026-09-03");
+    expect(result).not.toContain("2026-09-03T00:00:00.000Z");
+    expect(result).toContain("status: published");
+  });
+
+  it("preserves a date on a note that had no frontmatter block before", async () => {
+    await fs.writeFile(path.join(vaultDir, "plain.md"), "# Body\n");
+
+    await repo.updateFrontmatter("plain.md", { created: "2026-09-03" });
+
+    const result = await fs.readFile(path.join(vaultDir, "plain.md"), "utf-8");
+    expect(result).toContain("created: 2026-09-03");
+    expect(result).not.toContain("T00:00:00.000Z");
+  });
+
+  it("keeps non-date scalars working as before", async () => {
+    await fs.writeFile(
+      path.join(vaultDir, "scalars.md"),
+      "---\ncount: 42\nratio: 1.5\ndraft: true\nempty: null\nname: text\n---\n\n# Body\n",
+    );
+
+    const data = await repo.readFrontmatter("scalars.md");
+
+    expect(data["count"]).toBe(42);
+    expect(data["ratio"]).toBe(1.5);
+    expect(data["draft"]).toBe(true);
+    expect(data["empty"]).toBeNull();
+    expect(data["name"]).toBe("text");
+  });
+});

@@ -32,6 +32,17 @@ import { OverviewManager } from "../use-cases/overview-manager.js";
 import { VaultStatsComposer } from "../use-cases/vault-stats.js";
 import { VaultOverviewResourceComposer } from "../use-cases/vault-resource-overview.js";
 
+/**
+ * YAML 1.2 core schema for frontmatter.
+ *
+ * js-yaml's default schema includes the timestamp type, so an unquoted
+ * `created: 2026-09-03` loads as a Date and dumps back as
+ * `2026-09-03T00:00:00.000Z` — silently rewriting keys the edit never
+ * touched. The core schema keeps such values as strings and round-trips
+ * them unchanged.
+ */
+const FRONTMATTER_YAML = { schema: yaml.CORE_SCHEMA } as const;
+
 export interface McpDependencies {
   fsAdapter: IFileSystemAdapter;
   vectorStore: IVectorStore;
@@ -329,17 +340,17 @@ export function createMcpServer(deps: McpDependencies): McpServer {
         const parsed = parseFrontmatterPayload(content);
 
         if (yamlNode && yamlNode.type === "yaml") {
-          const existing = yaml.load(yamlNode.value);
+          const existing = yaml.load(yamlNode.value, FRONTMATTER_YAML);
           const mergedFrontmatter = Object.assign(
             {},
             typeof existing === "object" && existing !== null ? existing : {},
             parsed,
           );
-          yamlNode.value = yaml.dump(mergedFrontmatter).trimEnd();
+          yamlNode.value = yaml.dump(mergedFrontmatter, FRONTMATTER_YAML).trimEnd();
         } else {
           tree.children.unshift({
             type: "yaml",
-            value: yaml.dump(parsed).trimEnd(),
+            value: yaml.dump(parsed, FRONTMATTER_YAML).trimEnd(),
           });
         }
 

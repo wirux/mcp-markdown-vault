@@ -278,3 +278,38 @@ describe("BatchEditService — changed field", () => {
     expect(result.results[0]!.changed).toBe(true);
   });
 });
+
+// ── Frontmatter scalar fidelity (issue #49) ──────────────────────
+
+describe("BatchEditService — frontmatter scalar fidelity", () => {
+  it("batch frontmatter_set leaves unquoted dates unchanged", async () => {
+    await fs.writeFile(
+      path.join(tmpDir, "dated.md"),
+      "---\ntitle: Page\ncreated: 2026-09-03\n---\n\n# Body\n",
+    );
+
+    const result = await service.execute({
+      operations: [
+        { path: "dated.md", operation: "frontmatter_set", content: '{"status":"published"}' },
+      ],
+    });
+
+    expect(result.results[0]!.status).toBe("success");
+    const after = await fs.readFile(path.join(tmpDir, "dated.md"), "utf-8");
+    expect(after).toContain("created: 2026-09-03");
+    expect(after).not.toContain("2026-09-03T00:00:00.000Z");
+  });
+
+  it("batch frontmatter_set on a note without frontmatter preserves a date value", async () => {
+    const result = await service.execute({
+      operations: [
+        { path: "note2.md", operation: "frontmatter_set", content: '{"created":"2026-09-03"}' },
+      ],
+    });
+
+    expect(result.results[0]!.status).toBe("success");
+    const after = await fs.readFile(path.join(tmpDir, "note2.md"), "utf-8");
+    expect(after).toContain("created: 2026-09-03");
+    expect(after).not.toContain("T00:00:00.000Z");
+  });
+});
