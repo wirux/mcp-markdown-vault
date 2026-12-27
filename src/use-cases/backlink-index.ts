@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Root } from "mdast";
 import type { IBacklinkIndex, BacklinkEntry } from "../domain/interfaces/backlink-index.js";
+import type { IFileSystemAdapter } from "../domain/interfaces/file-system-adapter.js";
 import type { MarkdownPipeline } from "./markdown-pipeline.js";
 import { WikilinkResolver } from "./wikilink-resolver.js";
 
@@ -184,4 +185,53 @@ export class BacklinkIndexService implements IBacklinkIndex {
       this.index.set(targetKey, [entry]);
     }
   }
+}
+
+/** Outcome of a full backlink rebuild. */
+export interface BacklinkRebuildResult {
+  /** Notes that were read and indexed. */
+  indexedFiles: number;
+  /** Notes that could not be read, with the reason. */
+  failures: Array<{ path: string; error: string }>;
+}
+
+/**
+ * Rebuild the backlink index from every note in the vault.
+ *
+ * Per-file fault tolerance is the point: a single unreadable note (bad
+ * encoding, permissions, a filesystem error) must not stop the whole vault
+ * from being indexed. A plain `Promise.all` rejects on the first failure and
+ * leaves the index unbuilt with no indication of which note caused it.
+ */
+export async function rebuildBacklinkIndex(
+  fsAdapter: IFileSystemAdapter,
+  backlinkIndex: IBacklinkIndex,
+): Promise<BacklinkRebuildResult> {
+  const paths = await fsAdapter.listNotes();
+  const settled = await Promise.allSettled(
+    paths.map(async (path) => ({ path, content: await fsAdapter.readNote(path) })),
+  );
+
+  const entries: Array<{ path: string; content: string }> = [];
+  const failures: BacklinkRebuildResult["failures"] = [];
+
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "fulfilled") {
+      entries.push(outcome.value);
+      return;
+    }
+    const reason = outcome.reason;
+    failures.push({
+      path: paths[i] ?? "<unknown>",
+      error: reason instanceof Error ? reason.message : String(reason),
+    });
+  });
+
+  backlinkIndex.rebuildIndex(entries);
+
+  for (const failure of failures) {
+    console.error(`[BacklinkIndex] Skipped ${failure.path}: ${failure.error}`);
+  }
+
+  return { indexedFiles: entries.length, failures };
 }

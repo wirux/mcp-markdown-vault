@@ -22,7 +22,7 @@ import { DryRunEditor } from "../use-cases/dry-run-edit.js";
 import { CreateFromTemplateUseCase } from "../use-cases/create-from-template.js";
 import { BatchEditService, type EditOperation } from "../use-cases/batch-edit.js";
 import { VaultOverviewService } from "../use-cases/vault-overview.js";
-import { BacklinkIndexService } from "../use-cases/backlink-index.js";
+import { BacklinkIndexService, rebuildBacklinkIndex } from "../use-cases/backlink-index.js";
 import { VaultIndexer } from "../use-cases/vault-indexer.js";
 import { MarkdownFileRepository } from "../infrastructure/markdown-file-repository.js";
 import { RegexTemplateEngine } from "../infrastructure/regex-template-engine.js";
@@ -636,15 +636,9 @@ export function createMcpServer(deps: McpDependencies): McpServer {
             // are (re-)embedded.
             deps.indexer.indexAll({})
               .then(async () => {
-                if (deps.backlinkIndex) {
-                  const allFiles = await deps.fsAdapter.listNotes();
-                  const entries = await Promise.all(
-                    allFiles.map(async (p) => ({
-                      path: p,
-                      content: await deps.fsAdapter.readNote(p),
-                    })),
-                  );
-                  deps.backlinkIndex.rebuildIndex(entries);
+                const backlinkIndex = deps.backlinkIndex;
+                if (backlinkIndex) {
+                  await rebuildBacklinkIndex(deps.fsAdapter, backlinkIndex);
                 }
               })
               .catch((err: unknown) =>
@@ -659,15 +653,9 @@ export function createMcpServer(deps: McpDependencies): McpServer {
             // unchanged notes so corrupted vectors can be rebuilt.
             deps.indexer.indexAll({ force: true })
               .then(async () => {
-                if (deps.backlinkIndex) {
-                  const allFiles = await deps.fsAdapter.listNotes();
-                  const entries = await Promise.all(
-                    allFiles.map(async (p) => ({
-                      path: p,
-                      content: await deps.fsAdapter.readNote(p),
-                    })),
-                  );
-                  deps.backlinkIndex.rebuildIndex(entries);
+                const backlinkIndex = deps.backlinkIndex;
+                if (backlinkIndex) {
+                  await rebuildBacklinkIndex(deps.fsAdapter, backlinkIndex);
                 }
               })
               .catch((err: unknown) =>

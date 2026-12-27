@@ -16,7 +16,7 @@ import type { IEmbeddingProvider } from "./domain/interfaces/index.js";
 import type { IFileSystemAdapter } from "./domain/interfaces/file-system-adapter.js";
 import { WorkflowStateMachine } from "./use-cases/workflow-state.js";
 import { VaultIndexer } from "./use-cases/vault-indexer.js";
-import { BacklinkIndexService } from "./use-cases/backlink-index.js";
+import { BacklinkIndexService, rebuildBacklinkIndex } from "./use-cases/backlink-index.js";
 import { MarkdownPipeline } from "./use-cases/markdown-pipeline.js";
 import { VaultAutoInitService, type AutoInitResult } from "./use-cases/vault-auto-init.js";
 import { composeInstructions } from "./use-cases/instructions-composer.js";
@@ -280,16 +280,14 @@ async function main(): Promise<void> {
   indexer
     .indexAll()
     .then(async () => {
-      const allFiles = await fsAdapter.listNotes();
-      const entries = await Promise.all(
-        allFiles.map(async (p) => ({
-          path: p,
-          content: await fsAdapter.readNote(p),
-        })),
+      const { indexedFiles, failures } = await rebuildBacklinkIndex(
+        fsAdapter,
+        backlinkIndex,
       );
-      backlinkIndex.rebuildIndex(entries);
-      console.error(`Backlink index built: ${allFiles.length} files`);
-
+      console.error(`Backlink index built: ${indexedFiles} files`);
+      if (failures.length > 0) {
+        console.error(`Backlink index skipped ${failures.length} unreadable file(s)`);
+      }
     })
     .catch((err: unknown) =>
       console.error("Initial indexing failed:", err),
