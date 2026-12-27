@@ -1,6 +1,6 @@
 {
   "name": "@wirux/mcp-markdown-vault",
-  "version": "2.5.4",
+  "version": "2.5.5",
   "description": "Headless semantic MCP server for Obsidian, Logseq, Dendron and any markdown-based knowledge base",
   "type": "module",
   "publishConfig": {
