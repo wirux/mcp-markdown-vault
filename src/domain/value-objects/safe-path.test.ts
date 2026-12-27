@@ -63,6 +63,36 @@ describe("SafePath", () => {
     });
   });
 
+  describe("literal percent signs in filenames", () => {
+    it("accepts a filename with a literal percent sign", () => {
+      const sp = SafePath.create(VAULT_ROOT, "150%-strategy.md");
+      expect(sp.relative).toBe("150%-strategy.md");
+      expect(sp.absolute).toBe("/vault/150%-strategy.md");
+    });
+
+    it("accepts a non-ASCII title with a literal percent sign", () => {
+      const name = "notes/年化150%的实战策略.md";
+      const sp = SafePath.create(VAULT_ROOT, name);
+      expect(sp.relative).toBe(name);
+    });
+
+    it("keeps decoding valid percent-encoded input", () => {
+      const sp = SafePath.create(VAULT_ROOT, "notes/100%25%20done.md");
+      expect(sp.relative).toBe("notes/100% done.md");
+    });
+
+    it("keeps a literal percent sign together with an encoded sequence", () => {
+      const sp = SafePath.create(VAULT_ROOT, "50%%20off.md");
+      expect(sp.relative).toBe("50%%20off.md");
+    });
+
+    it("still rejects encoded traversal", () => {
+      expect(() =>
+        SafePath.create(VAULT_ROOT, "notes/%2e%2e%2fsecret.md"),
+      ).toThrow(PathTraversalError);
+    });
+  });
+
   describe("path traversal attacks", () => {
     it("rejects ../", () => {
       expect(() => SafePath.create(VAULT_ROOT, "../etc/passwd")).toThrow(
