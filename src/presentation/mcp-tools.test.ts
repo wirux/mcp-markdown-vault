@@ -1378,3 +1378,45 @@ describe("MCP Server — wikilink integrity across edits", () => {
     expect(after).toBe(body.replace("More [[Four]]", "More [[Four]] plus"));
   });
 });
+
+// ── Frontmatter scalar fidelity through the edit tool (issue #49) ─
+
+describe("MCP Server — frontmatter date fidelity", () => {
+  const dated = [
+    "---",
+    "title: Page",
+    "created: 2026-09-03",
+    "---",
+    "",
+    "# Body",
+    "",
+    "Text.",
+    "",
+  ].join("\n");
+
+  it("frontmatter_set on an unrelated key does not rewrite dates as timestamps", async () => {
+    await fs.writeFile(path.join(tmpDir, "dated.md"), dated);
+
+    await client.callTool({
+      name: "edit",
+      arguments: { path: "dated.md", operation: "frontmatter_set", content: '{"title":"Renamed"}' },
+    });
+
+    const after = await fs.readFile(path.join(tmpDir, "dated.md"), "utf-8");
+    expect(after).toContain("created: 2026-09-03");
+    expect(after).not.toContain("2026-09-03T00:00:00.000Z");
+    expect(after).toContain("title: Renamed");
+  });
+
+  it("frontmatter_get returns a date as the string it is in the file", async () => {
+    await fs.writeFile(path.join(tmpDir, "dated.md"), dated);
+
+    const result = await client.callTool({
+      name: "view",
+      arguments: { action: "frontmatter_get", path: "dated.md" },
+    });
+
+    const parsed = JSON.parse((result.content as Array<{ type: string; text: string }>)[0]!.text);
+    expect(parsed.result.frontmatter.created).toBe("2026-09-03");
+  });
+});
