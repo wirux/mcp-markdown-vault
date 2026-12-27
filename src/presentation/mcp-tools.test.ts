@@ -1298,3 +1298,83 @@ describe("system tool — refresh vs reindex force semantics", () => {
     await fs.rm(refreshTmpDir, { recursive: true, force: true });
   });
 });
+
+// ── Wikilink integrity across edits (issue #47) ──────────────────
+
+describe("MCP Server — wikilink integrity across edits", () => {
+  const body = [
+    "---",
+    "title: Page",
+    "updated: 2026-01-01",
+    "---",
+    "",
+    "# Page",
+    "",
+    "Links: [[One]], [[Two]], [[Three|3]].",
+    "",
+    "## Section",
+    "",
+    "More [[Four]] and an embed ![[five.png]].",
+    "",
+  ].join("\n");
+
+  async function editLinkedNote(args: Record<string, unknown>): Promise<string> {
+    await fs.writeFile(path.join(tmpDir, "linked.md"), body);
+    const result = await client.callTool({
+      name: "edit",
+      arguments: { path: "linked.md", ...args },
+    });
+    const parsed = JSON.parse((result.content as Array<{ type: string; text: string }>)[0]!.text);
+    expect(parsed.result?.message ?? "").not.toContain("error");
+    return fs.readFile(path.join(tmpDir, "linked.md"), "utf-8");
+  }
+
+  const links = ["[[One]]", "[[Two]]", "[[Three|3]]", "[[Four]]", "![[five.png]]"];
+
+  it("frontmatter_set on an unrelated key leaves every wikilink intact", async () => {
+    const after = await editLinkedNote({
+      operation: "frontmatter_set",
+      content: '{"status":"published"}',
+    });
+
+    expect(after).not.toContain("\\[");
+    for (const link of links) expect(after).toContain(link);
+    expect(after).toContain("status: published");
+  });
+
+  it("an AST append leaves wikilinks elsewhere in the file intact", async () => {
+    const after = await editLinkedNote({
+      operation: "append",
+      heading: "Section",
+      content: "Appended line.",
+    });
+
+    expect(after).not.toContain("\\[");
+    for (const link of links) expect(after).toContain(link);
+    expect(after).toContain("Appended line.");
+  });
+
+  it("an AST replace leaves wikilinks outside the edited section intact", async () => {
+    const after = await editLinkedNote({
+      operation: "replace",
+      heading: "Section",
+      content: "Replaced body.",
+    });
+
+    expect(after).not.toContain("\\[");
+    for (const link of ["[[One]]", "[[Two]]", "[[Three|3]]"]) {
+      expect(after).toContain(link);
+    }
+    expect(after).toContain("Replaced body.");
+  });
+
+  it("string_replace leaves the rest of the file byte-for-byte unchanged", async () => {
+    const after = await editLinkedNote({
+      operation: "string_replace",
+      searchText: "More [[Four]]",
+      content: "More [[Four]] plus",
+    });
+
+    expect(after).toBe(body.replace("More [[Four]]", "More [[Four]] plus"));
+  });
+});
