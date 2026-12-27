@@ -24,6 +24,7 @@ import { createMcpServer, type McpDependencies } from "./presentation/mcp-tools.
 import {
   parseTransportType,
   startTransport,
+  type TransportType,
 } from "./presentation/transport.js";
 import {
   parseVaultContextConfig,
@@ -114,6 +115,48 @@ export function createServerFactory(
   const unregisterForServer = (_server: ReturnType<typeof createMcpServer>) => {
   };
   return { factory, unregisterForServer };
+}
+
+/** Minimal surface of `process` the shutdown wiring needs. */
+export interface ShutdownTarget {
+  on(event: string, listener: () => void): unknown;
+  stdin: { on(event: string, listener: () => void): unknown };
+}
+
+/**
+ * Wire the shutdown path to every event that means "the host is gone".
+ *
+ * Signals alone are not enough under stdio: an MCP host that is killed or
+ * crashes never delivers SIGTERM, and the SDK's StdioServerTransport only
+ * subscribes to stdin 'data' and 'error'. EOF on stdin is then the only
+ * indication the parent has left, and without it the process survives as an
+ * orphan holding the embedding model resident.
+ *
+ * Deliberately scoped to stdio — under SSE the process is expected to
+ * outlive individual clients.
+ *
+ * The returned callback is invoked at most once, so EOF and a signal
+ * arriving together cannot trigger two concurrent vector-store saves.
+ */
+export function registerShutdownHandlers(
+  transportType: TransportType,
+  shutdown: () => void | Promise<void>,
+  target: ShutdownTarget = process,
+): void {
+  let shuttingDown = false;
+  const once = (): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void shutdown();
+  };
+
+  target.on("SIGINT", once);
+  target.on("SIGTERM", once);
+
+  if (transportType === "stdio") {
+    target.stdin.on("end", once);
+    target.stdin.on("close", once);
+  }
 }
 
 /**
@@ -276,8 +319,7 @@ async function main(): Promise<void> {
     await vectorStore.save();
     process.exit(0);
   };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  registerShutdownHandlers(transportType, shutdown);
 
   // Periodic flush every 60 seconds
   setInterval(async () => {

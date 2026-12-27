@@ -12,6 +12,8 @@ import {
   createServerFactory,
   initializeVaultOrientation,
   makeVaultScopeProvider,
+  registerShutdownHandlers,
+  type ShutdownTarget,
 } from "./index.js";
 import type {
   IEmbeddingProvider,
@@ -358,5 +360,69 @@ describe("vault scope from frontmatter integration", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(orientation.getVaultScope()).toBe("user-written scope");
+  });
+});
+
+describe("registerShutdownHandlers", () => {
+  function makeTarget(): ShutdownTarget & {
+    fire(event: string): void;
+    events(): string[];
+    stdinEvents(): string[];
+  } {
+    const proc = new Map<string, Array<() => void>>();
+    const stdin = new Map<string, Array<() => void>>();
+    const add = (map: Map<string, Array<() => void>>) =>
+      (event: string, listener: () => void) => {
+        const list = map.get(event) ?? [];
+        list.push(listener);
+        map.set(event, list);
+      };
+    return {
+      on: add(proc),
+      stdin: { on: add(stdin) },
+      fire: (event) => {
+        for (const l of [...(proc.get(event) ?? []), ...(stdin.get(event) ?? [])]) l();
+      },
+      events: () => [...proc.keys()],
+      stdinEvents: () => [...stdin.keys()],
+    };
+  }
+
+  it("stdio also shuts down on stdin EOF, because a dying host never sends SIGTERM", () => {
+    const target = makeTarget();
+    registerShutdownHandlers("stdio", () => {}, target);
+
+    expect(target.events()).toEqual(["SIGINT", "SIGTERM"]);
+    expect(target.stdinEvents()).toEqual(["end", "close"]);
+  });
+
+  it("sse does not shut down on stdin EOF — the process outlives its clients", () => {
+    const target = makeTarget();
+    registerShutdownHandlers("sse", () => {}, target);
+
+    expect(target.events()).toEqual(["SIGINT", "SIGTERM"]);
+    expect(target.stdinEvents()).toEqual([]);
+  });
+
+  it("runs shutdown once when EOF and a signal arrive together", () => {
+    const target = makeTarget();
+    let calls = 0;
+    registerShutdownHandlers("stdio", () => { calls++; }, target);
+
+    target.fire("end");
+    target.fire("close");
+    target.fire("SIGTERM");
+
+    expect(calls).toBe(1);
+  });
+
+  it("stdin EOF triggers the shutdown callback under stdio", () => {
+    const target = makeTarget();
+    let calls = 0;
+    registerShutdownHandlers("stdio", () => { calls++; }, target);
+
+    target.fire("end");
+
+    expect(calls).toBe(1);
   });
 });
