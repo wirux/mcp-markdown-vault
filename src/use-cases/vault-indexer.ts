@@ -200,8 +200,15 @@ export class VaultIndexer {
     for (const file of files) {
       try {
         await this.indexFile(file, options);
-      } catch {
-        // Skip files that fail to index and continue with the rest.
+      } catch (error) {
+        // Skip files that fail to index and continue with the rest, but
+        // record the failure: swallowing it silently made a partial index
+        // indistinguishable from one that was still building, leaving no
+        // way to find the offending note.
+        this.failureCount++;
+        this.lastFailureTime = new Date();
+        this.lastFailureSource = file;
+        console.error(`[VaultIndexer] Failed to index ${file}:`, error);
       }
     }
   }

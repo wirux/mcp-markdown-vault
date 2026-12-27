@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { MarkdownPipeline } from "./markdown-pipeline.js";
-import { BacklinkIndexService } from "./backlink-index.js";
+import { BacklinkIndexService, rebuildBacklinkIndex } from "./backlink-index.js";
+import type { IFileSystemAdapter } from "../domain/interfaces/file-system-adapter.js";
 
 let service: BacklinkIndexService;
 
@@ -127,5 +128,82 @@ describe("BacklinkIndexService", () => {
     expect(service.getBacklinks("B.md")).toHaveLength(1);
     // Query with lowercase
     expect(service.getBacklinks("b.md")).toHaveLength(1);
+  });
+});
+
+// ── Per-file fault tolerance when rebuilding (issue #44) ─────────
+
+describe("rebuildBacklinkIndex", () => {
+  function makeFsAdapter(
+    notes: Record<string, string | Error>,
+  ): IFileSystemAdapter {
+    return {
+      listNotes: async () => Object.keys(notes).sort(),
+      readNote: async (p: string) => {
+        const entry = notes[p];
+        if (entry instanceof Error) throw entry;
+        if (entry === undefined) throw new Error(`missing ${p}`);
+        return entry;
+      },
+      writeNote: async () => {},
+      deleteNote: async () => {},
+      exists: async (p: string) => p in notes,
+      stat: async () => ({ sizeBytes: 0, modifiedAt: new Date(0).toISOString() }),
+    };
+  }
+
+  it("indexes every readable note and reports the ones that failed", async () => {
+    const fsAdapter = makeFsAdapter({
+      "a.md": "# A\n\nSee [[target]].\n",
+      "broken.md": new Error("EILSEQ: illegal byte sequence"),
+      "c.md": "# C\n\nAlso [[target]].\n",
+      "target.md": "# Target\n",
+    });
+
+    const result = await rebuildBacklinkIndex(fsAdapter, service);
+
+    expect(result.indexedFiles).toBe(3);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]!.path).toBe("broken.md");
+    expect(result.failures[0]!.error).toContain("illegal byte sequence");
+  });
+
+  it("still builds backlinks from the readable notes when one note throws", async () => {
+    const fsAdapter = makeFsAdapter({
+      "a.md": "# A\n\nSee [[target]].\n",
+      "broken.md": new Error("EACCES: permission denied"),
+      "c.md": "# C\n\nAlso [[target]].\n",
+      "target.md": "# Target\n",
+    });
+
+    await rebuildBacklinkIndex(fsAdapter, service);
+
+    const backlinks = service.getBacklinks("target.md");
+    expect(backlinks.map((b) => b.sourcePath).sort()).toEqual(["a.md", "c.md"]);
+  });
+
+  it("reports no failures for a fully readable vault", async () => {
+    const fsAdapter = makeFsAdapter({
+      "a.md": "# A\n\nSee [[b]].\n",
+      "b.md": "# B\n",
+    });
+
+    const result = await rebuildBacklinkIndex(fsAdapter, service);
+
+    expect(result.indexedFiles).toBe(2);
+    expect(result.failures).toEqual([]);
+    expect(service.getBacklinks("b.md")).toHaveLength(1);
+  });
+
+  it("does not throw when every note is unreadable", async () => {
+    const fsAdapter = makeFsAdapter({
+      "a.md": new Error("boom"),
+      "b.md": new Error("boom"),
+    });
+
+    const result = await rebuildBacklinkIndex(fsAdapter, service);
+
+    expect(result.indexedFiles).toBe(0);
+    expect(result.failures).toHaveLength(2);
   });
 });

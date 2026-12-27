@@ -906,6 +906,72 @@ describe("VaultIndexer — embed failure resilience", () => {
   });
 });
 
+// ── indexAll fault tolerance and failure reporting (issue #44) ───
+
+class SelectiveFailureEmbeddingProvider extends FakeEmbeddingProvider {
+  constructor(private readonly failOn: string) {
+    super();
+  }
+
+  override async embed(text: string): Promise<number[]> {
+    if (text.includes(this.failOn)) throw new Error("embed failed for this note");
+    return super.embed(text);
+  }
+}
+
+describe("VaultIndexer — indexAll fault tolerance", () => {
+  let bulkDir: string;
+  let bulkStore: InMemoryVectorStore;
+  let bulkIndexer: VaultIndexer;
+
+  beforeEach(async () => {
+    bulkDir = await fs.mkdtemp(path.join(os.tmpdir(), "vault-indexer-bulk-"));
+    await fs.writeFile(path.join(bulkDir, "good-one.md"), "# One\n\nFirst note.\n");
+    await fs.writeFile(path.join(bulkDir, "poison.md"), "# Poison\n\nUNREADABLE marker.\n");
+    await fs.writeFile(path.join(bulkDir, "good-two.md"), "# Two\n\nSecond note.\n");
+
+    bulkStore = new InMemoryVectorStore();
+    bulkIndexer = new VaultIndexer(
+      bulkDir,
+      bulkStore,
+      new SelectiveFailureEmbeddingProvider("UNREADABLE"),
+      new MockFileWatcher(),
+      await LocalFileSystemAdapter.create(bulkDir),
+    );
+  });
+
+  afterEach(async () => {
+    await fs.rm(bulkDir, { recursive: true, force: true });
+  });
+
+  it("indexes every other note when one note fails", async () => {
+    await bulkIndexer.indexAll();
+
+    expect(await bulkStore.has("good-one.md")).toBe(true);
+    expect(await bulkStore.has("good-two.md")).toBe(true);
+    expect(await bulkStore.has("poison.md")).toBe(false);
+  });
+
+  it("records the failure instead of swallowing it, so status does not look healthy", async () => {
+    await bulkIndexer.indexAll();
+
+    const health = await bulkIndexer.getHealthStatus();
+    expect(health.failureCount).toBe(1);
+    expect(health.lastFailure?.source).toBe("poison.md");
+  });
+
+  it("reports no failures when every note indexes cleanly", async () => {
+    await fs.rm(path.join(bulkDir, "poison.md"));
+
+    await bulkIndexer.indexAll();
+
+    const health = await bulkIndexer.getHealthStatus();
+    expect(health.failureCount).toBe(0);
+    expect(health.lastFailure).toBeNull();
+  });
+});
+
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
