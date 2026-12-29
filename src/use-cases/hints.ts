@@ -1,6 +1,6 @@
 import { WorkflowStateMachine, WorkflowPlace } from "./workflow-state.js";
 
-export type ToolName = "vault" | "edit" | "view" | "workflow" | "system";
+export type ToolName = "vault" | "edit" | "view" | "workflow" | "system" | "tresor";
 
 export interface WorkflowHints {
   currentState: WorkflowPlace;
@@ -121,6 +121,20 @@ const TOOL_HINTS: Record<ToolName, Record<WorkflowPlace, string[]>> = {
     ],
     [WorkflowPlace.REVIEWING]: [
       "Verify the index after editing notes.",
+    ],
+  },
+  tresor: {
+    [WorkflowPlace.IDLE]: [
+      "List configured vaults before vault-specific operations.",
+    ],
+    [WorkflowPlace.EXPLORING]: [
+      "List configured vaults to see available workspaces.",
+    ],
+    [WorkflowPlace.EDITING]: [
+      "Vault registry information is always readable.",
+    ],
+    [WorkflowPlace.REVIEWING]: [
+      "Vault registry information is always readable.",
     ],
   },
 };

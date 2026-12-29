@@ -31,6 +31,7 @@ import { DomainError, InvalidArgumentError, OutlineLimitExceededError, Ambiguous
 import { OverviewManager } from "../use-cases/overview-manager.js";
 import { VaultStatsComposer } from "../use-cases/vault-stats.js";
 import { VaultOverviewResourceComposer } from "../use-cases/vault-resource-overview.js";
+import type { VaultRegistry } from "../use-cases/vault-registry.js";
 
 /**
  * YAML 1.2 core schema for frontmatter.
@@ -49,6 +50,7 @@ export interface McpDependencies {
   embedder: IEmbeddingProvider;
   workflow: WorkflowStateMachine;
   vaultRoot: string;
+  vaultRegistry?: VaultRegistry | undefined;
   backlinkIndex?: BacklinkIndexService | undefined;
   indexer?: VaultIndexer | undefined;
   instructions?: string | undefined;
@@ -108,6 +110,36 @@ export function createMcpServer(deps: McpDependencies): McpServer {
   const getVaultScope = deps.getVaultScope ?? (() => "general markdown notes vault");
   const vaultScope = getVaultScope();
   const vaultOrientationHint = "Read vault://overview resource for full vault context, search strategy, workflow guidance, and conventions.";
+
+  server.registerTool("tresor", {
+    title: "Tresor",
+    description:
+      `List configured vaults. Vault scope: ${vaultScope}. Action: list. Call this before vault-specific operations when configured vaults are available.`,
+    inputSchema: {
+      action: z.enum(["list"]),
+    },
+  }, async ({ action }) => {
+    return wrapTool(deps.workflow, "tresor", takePrimingContext(), async () => {
+      if (action !== "list") {
+        throw new InvalidArgumentError("action");
+      }
+
+      const registry = deps.vaultRegistry;
+      if (!registry) {
+        return { vaults: [], count: 0 };
+      }
+
+      const vaultList = registry.list();
+      return {
+        vaults: vaultList.map((vault) => ({
+          name: vault.name,
+          rootPath: vault.rootPath,
+          ...(vault.description ? { description: vault.description } : {}),
+        })),
+        count: vaultList.length,
+      };
+    });
+  });
 
   // ── vault tool ──────────────────────────────────────────────────
 
