@@ -201,8 +201,8 @@ export class InvalidArgumentError extends DomainError {
 // ── Config errors ─────────────────────────────────────────────────
 
 export class InvalidConfigError extends DomainError {
-  constructor(detail: string) {
-    super("INVALID_CONFIG", `Invalid configuration: ${detail}`);
+  constructor(detail: string, cause?: Error) {
+    super("INVALID_CONFIG", `Invalid configuration: ${detail}`, cause);
     this.name = "InvalidConfigError";
   }
 }
