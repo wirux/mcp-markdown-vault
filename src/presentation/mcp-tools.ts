@@ -1,6 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ServerOptions } from "@modelcontextprotocol/sdk/server/index.js";
-import yaml from "js-yaml";
 import { z } from "zod";
 import type { IFileSystemAdapter } from "../domain/interfaces/file-system-adapter.js";
 import type { IEmbeddingProvider, IVectorStore } from "../domain/interfaces/index.js";
@@ -28,20 +27,10 @@ import { MarkdownFileRepository } from "../infrastructure/markdown-file-reposito
 import { RegexTemplateEngine } from "../infrastructure/regex-template-engine.js";
 import { UnifiedDiffService } from "../infrastructure/diff-service.js";
 import { DomainError, InvalidArgumentError, OutlineLimitExceededError, AmbiguousHeadingTargetError } from "../domain/errors/index.js";
+import { dumpFrontmatterYaml, mergeFrontmatterYaml } from "../domain/value-objects/index.js";
 import { OverviewManager } from "../use-cases/overview-manager.js";
 import { VaultStatsComposer } from "../use-cases/vault-stats.js";
 import { VaultOverviewResourceComposer } from "../use-cases/vault-resource-overview.js";
-
-/**
- * YAML 1.2 core schema for frontmatter.
- *
- * js-yaml's default schema includes the timestamp type, so an unquoted
- * `created: 2026-09-03` loads as a Date and dumps back as
- * `2026-09-03T00:00:00.000Z` — silently rewriting keys the edit never
- * touched. The core schema keeps such values as strings and round-trips
- * them unchanged.
- */
-const FRONTMATTER_YAML = { schema: yaml.CORE_SCHEMA } as const;
 
 export interface McpDependencies {
   fsAdapter: IFileSystemAdapter;
@@ -340,17 +329,11 @@ export function createMcpServer(deps: McpDependencies): McpServer {
         const parsed = parseFrontmatterPayload(content);
 
         if (yamlNode && yamlNode.type === "yaml") {
-          const existing = yaml.load(yamlNode.value, FRONTMATTER_YAML);
-          const mergedFrontmatter = Object.assign(
-            {},
-            typeof existing === "object" && existing !== null ? existing : {},
-            parsed,
-          );
-          yamlNode.value = yaml.dump(mergedFrontmatter, FRONTMATTER_YAML).trimEnd();
+          yamlNode.value = mergeFrontmatterYaml(yamlNode.value, parsed);
         } else {
           tree.children.unshift({
             type: "yaml",
-            value: yaml.dump(parsed, FRONTMATTER_YAML).trimEnd(),
+            value: dumpFrontmatterYaml(parsed),
           });
         }
 
