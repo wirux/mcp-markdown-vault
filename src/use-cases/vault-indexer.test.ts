@@ -972,6 +972,120 @@ describe("VaultIndexer — indexAll fault tolerance", () => {
 });
 
 
+// ── Failure state lifecycle and automatic retry (issue #60) ─────
+
+describe("VaultIndexer — failure state lifecycle", () => {
+  let recoveryDir: string;
+  let recoveryStore: InMemoryVectorStore;
+  let recoveryEmbedder: FlakyEmbeddingProvider;
+  let recoveryIndexer: VaultIndexer;
+
+  beforeEach(async () => {
+    recoveryDir = await fs.mkdtemp(path.join(os.tmpdir(), "vault-indexer-recovery-"));
+    await fs.writeFile(
+      path.join(recoveryDir, "note.md"),
+      "# Note\n\nOriginal content.\n",
+    );
+    recoveryStore = new InMemoryVectorStore();
+    recoveryEmbedder = new FlakyEmbeddingProvider();
+    recoveryIndexer = new VaultIndexer(
+      recoveryDir,
+      recoveryStore,
+      recoveryEmbedder,
+      new MockFileWatcher(),
+      await LocalFileSystemAdapter.create(recoveryDir),
+      { retryDelaysMs: [25, 25, 25] },
+    );
+  });
+
+  afterEach(async () => {
+    await recoveryIndexer.stop();
+    await fs.rm(recoveryDir, { recursive: true, force: true });
+  });
+
+  it("clears the failure once a later pass indexes the note successfully", async () => {
+    await recoveryIndexer.indexFile("note.md");
+    recoveryEmbedder.failing = true;
+    await fs.writeFile(path.join(recoveryDir, "note.md"), "# Note\n\nChanged content.\n");
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(1);
+
+    recoveryEmbedder.failing = false;
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+
+    const health = await recoveryIndexer.getHealthStatus();
+    expect(health.failureCount).toBe(0);
+    expect(health.lastFailure).toBeNull();
+  });
+
+  it("reports a healthy index after a forced reindex repairs the vault", async () => {
+    recoveryEmbedder.failing = true;
+    await recoveryIndexer.indexAll();
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(1);
+
+    recoveryEmbedder.failing = false;
+    await recoveryIndexer.indexAll({ force: true });
+
+    const health = await recoveryIndexer.getHealthStatus();
+    expect(health.failureCount).toBe(0);
+    expect(health.lastFailure).toBeNull();
+    expect(health.indexingState).not.toBe("error");
+  });
+
+  it("retries a failed note on its own once the embedder recovers", async () => {
+    await recoveryIndexer.indexFile("note.md");
+    recoveryEmbedder.failing = true;
+    await fs.writeFile(path.join(recoveryDir, "note.md"), "# Note\n\nRecovered marker.\n");
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(1);
+
+    // No refresh, no reindex, no further file change — the indexer retries.
+    recoveryEmbedder.failing = false;
+    await sleep(300);
+
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(0);
+    const chunks = await recoveryStore.getFileChunks("note.md");
+    expect(chunks!.some((c) => c.text.includes("Recovered marker."))).toBe(true);
+  });
+
+  it("stops retrying once the attempt budget is exhausted", async () => {
+    await recoveryIndexer.indexFile("note.md");
+    recoveryEmbedder.failing = true;
+    await fs.writeFile(path.join(recoveryDir, "note.md"), "# Note\n\nStill broken.\n");
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+
+    const attempts = (): number =>
+      recoveryEmbedder.embedCalls.filter((t) => t.includes("Still broken.")).length;
+
+    await sleep(300);
+    const afterBudget = attempts();
+    await sleep(300);
+
+    expect(attempts()).toBe(afterBudget);
+    expect(afterBudget).toBeLessThanOrEqual(4);
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(1);
+  });
+
+  it("forgets the failure when the failing note is deleted", async () => {
+    recoveryEmbedder.failing = true;
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+    expect((await recoveryIndexer.getHealthStatus()).failureCount).toBe(1);
+
+    await fs.rm(path.join(recoveryDir, "note.md"));
+    recoveryIndexer.enqueue("note.md");
+    await recoveryIndexer.processQueue();
+
+    const health = await recoveryIndexer.getHealthStatus();
+    expect(health.failureCount).toBe(0);
+    expect(health.lastFailure).toBeNull();
+  });
+});
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
