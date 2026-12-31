@@ -10,6 +10,8 @@ import { VaultIndexer } from "../use-cases/vault-indexer.js";
 import type { IEmbeddingProvider, IFileWatcher, WatchEventType } from "../domain/interfaces/index.js";
 import { MarkdownPipeline } from "../use-cases/markdown-pipeline.js";
 import { BacklinkIndexService } from "../use-cases/backlink-index.js";
+import { VaultRegistry } from "../use-cases/vault-registry.js";
+import { VaultRegistration } from "../domain/value-objects/vault-registration.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
@@ -114,7 +116,7 @@ afterEach(async () => {
 // ── Tool listing ──────────────────────────────────────────────────
 
 describe("MCP Server — tool listing", () => {
-  it("exposes exactly 5 tools", async () => {
+  it("exposes exactly 5 tools without a vault registry", async () => {
     const result = await client.listTools();
     expect(result.tools.length).toBe(5);
   });
@@ -136,6 +138,67 @@ describe("MCP Server — tool listing", () => {
     const result = await client.listTools();
     for (const tool of result.tools) {
       expect(tool.description).toContain("test vault");
+    }
+  });
+});
+
+describe("MCP Server — vaults tool", () => {
+  it("lists configured vaults", async () => {
+    const fsAdapter = await LocalFileSystemAdapter.create(tmpDir);
+    const server = createMcpServer({
+      ...deps,
+      fsAdapter,
+      vaultRegistry: new VaultRegistry([
+        VaultRegistration.create("ki-server", "/data/tresore/ki-server", "AI work"),
+        VaultRegistration.create("infra-n8n", "/data/tresore/infra-n8n"),
+      ]),
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const localClient = new Client({ name: "registry-client", version: "1.0.0" });
+    await server.connect(serverTransport);
+    await localClient.connect(clientTransport);
+
+    try {
+      const { tools } = await localClient.listTools();
+      const vaultsTool = tools.find((t) => t.name === "vaults");
+      expect(tools.length).toBe(6);
+      expect(vaultsTool?.description).toContain("test vault");
+
+      const result = await localClient.callTool({
+        name: "vaults",
+        arguments: { action: "list" },
+      });
+      const parsed = JSON.parse(
+        (result.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { result: {
+        vaults: Array<{ name: string; rootPath: string; description?: string }>;
+      } };
+
+      expect(parsed.result?.vaults).toEqual([
+        { name: "ki-server", rootPath: "/data/tresore/ki-server", description: "AI work" },
+        { name: "infra-n8n", rootPath: "/data/tresore/infra-n8n" },
+      ]);
+    } finally {
+      await localClient.close();
+      await server.close();
+    }
+  });
+});
+
+describe("MCP Server — vaults tool without configured vaults", () => {
+  it("is not registered for an empty registry", async () => {
+    const server = createMcpServer({ ...deps, vaultRegistry: new VaultRegistry() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const localClient = new Client({ name: "empty-registry-client", version: "1.0.0" });
+    await server.connect(serverTransport);
+    await localClient.connect(clientTransport);
+
+    try {
+      const { tools } = await localClient.listTools();
+      expect(tools.map((t) => t.name)).not.toContain("vaults");
+    } finally {
+      await localClient.close();
+      await server.close();
     }
   });
 });

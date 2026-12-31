@@ -80,6 +80,7 @@
 | 👁️ **view** | `search` `global_search` `semantic_search` `outline` `read` `frontmatter_get` `bulk_read` `backlinks` | Fragment retrieval, cross-vault search, hybrid semantic search, read by heading, frontmatter read, bulk read, backlinks |
 | 🔄 **workflow** | `status` `transition` `history` `reset` | Petri net state machine control |
 | ⚙️ **system** | `status` `reindex` `refresh` `overview` `overview_status` `prepare_overview` `save_overview` | Server health, indexing info, vault structure overview, assisted overview rebuild |
+| 🗂️ **vaults** | `list` | List vaults registered through `VAULT_PATHS` (only available when `VAULT_PATHS` is set) |
 
 > All tool responses include contextual hints based on the current workflow state.
 
@@ -217,6 +218,7 @@ The server selects an embedding provider automatically:
 | Variable | Default | Description |
 |---|---|---|
 | `VAULT_PATH` | `/vault` | Markdown vault directory |
+| `VAULT_PATHS` | *(unset)* | Additional registry of named vault paths, e.g. `ki-server=/vaults/ki-server,infra-n8n=/vaults/infra-n8n`. Registry entries are currently informational tool data; `VAULT_PATH` remains the active indexed vault. Names use lowercase letters, numbers, and hyphens. |
 | `VAULT_CONTEXT_MODE` | `assisted` | Vault orientation mode: `assisted` (host LLM/agent calls `prepare_overview` to gather evidence, then generates prose and calls `save_overview`) or `manual` (you author `meta/overview.md` yourself and the server does not overwrite it). `auto` is a deprecated alias for `assisted`. |
 | `VAULT_CONTEXT` | *(deprecated)* | Deprecated and ignored. Use `VAULT_CONTEXT_MODE` instead. |
 | `MCP_TRANSPORT_TYPE` | `stdio` | `stdio` (single client) or `sse` (multi-client HTTP: SSE streams + Streamable HTTP on `/mcp`) |

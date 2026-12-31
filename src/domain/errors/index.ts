@@ -22,6 +22,30 @@ export class VaultNotFoundError extends DomainError {
   }
 }
 
+export class InvalidVaultNameError extends DomainError {
+  constructor(vaultName: string) {
+    super(
+      "INVALID_VAULT_NAME",
+      `Invalid vault name: ${vaultName}. Use lowercase letters, numbers, and hyphens.`,
+    );
+    this.name = "InvalidVaultNameError";
+  }
+}
+
+export class VaultAlreadyRegisteredError extends DomainError {
+  constructor(vaultName: string) {
+    super("VAULT_ALREADY_REGISTERED", `Vault already registered: ${vaultName}`);
+    this.name = "VaultAlreadyRegisteredError";
+  }
+}
+
+export class UnknownVaultError extends DomainError {
+  constructor(vaultName: string) {
+    super("UNKNOWN_VAULT", `Unknown vault: ${vaultName}`);
+    this.name = "UnknownVaultError";
+  }
+}
+
 export class PathTraversalError extends DomainError {
   constructor(path: string) {
     super("PATH_TRAVERSAL", `Path traversal detected: ${path}`);
@@ -177,8 +201,8 @@ export class InvalidArgumentError extends DomainError {
 // ── Config errors ─────────────────────────────────────────────────
 
 export class InvalidConfigError extends DomainError {
-  constructor(detail: string) {
-    super("INVALID_CONFIG", `Invalid configuration: ${detail}`);
+  constructor(detail: string, cause?: Error) {
+    super("INVALID_CONFIG", `Invalid configuration: ${detail}`, cause);
     this.name = "InvalidConfigError";
   }
 }

@@ -59,7 +59,8 @@ Entry point: `src/index.ts` — composition root, reads env vars, wires dependen
 - **Dry-Run Edit** (`dry-run-edit.ts`): coordinates edit preview vs commit — when `dryRun=true`, returns unified diff via `IDiffService` without writing; when false, writes to disk
 - **Bulk Read** (`bulk-read.ts`): reads multiple files/heading-scoped sections concurrently in a single call with per-item fault tolerance — reuses `IFileSystemAdapter` and `ReadByHeadingUseCase`
 - **Templating** (`create-from-template.ts`, `regex-template-engine.ts`): creates new notes from template files with `{{variable}}` placeholder injection via `ITemplateEngine`; refuses to overwrite existing destination files (`NoteAlreadyExistsError`)
-- **5 MCP Tools**: vault (CRUD + update + create_from_template), edit (AST patching + freeform line_replace/string_replace + frontmatter_set + dryRun diff preview + returnContent), view (fragment retrieval + global_search + semantic_search + outline + read by heading + frontmatter_get + bulk_read + backlinks); `view.outline` supports `directory` scoping
+- **5 MCP Tools** (6 with `VAULT_PATHS`): vault (CRUD + update + create_from_template), edit (AST patching + freeform line_replace/string_replace + frontmatter_set + dryRun diff preview + returnContent), view (fragment retrieval + global_search + semantic_search + outline + read by heading + frontmatter_get + bulk_read + backlinks); `view.outline` supports `directory` scoping
+- **Vault Registry** (`vault-registry.ts`, `vault-registry-config.ts`): named vault paths parsed from `VAULT_PATHS`; adds the `vaults` tool (`list`) only when at least one vault is configured. Informational for now — `VAULT_PATH` stays the only indexed vault
 
 ### Security
 
@@ -70,6 +71,7 @@ All file operations route through `SafePath` value object — prevents path trav
 | Variable | Default | Description |
 |---|---|---|
 | `VAULT_PATH` | `/vault` | Markdown vault directory |
+| `VAULT_PATHS` | *(unset)* | Named vaults, e.g. `ki-server=/vaults/ki-server,infra-n8n=/vaults/infra-n8n`. Registers the `vaults` tool; unstable until routing exists |
 | `VAULT_CONTEXT_MODE` | `assisted` | Vault orientation mode: `assisted` (host LLM/agent calls `prepare_overview`, writes prose, then calls `save_overview`) or `manual` (user authors `meta/overview.md`). `auto` is a deprecated alias for `assisted`. |
 | `VAULT_CONTEXT` | *(deprecated)* | Deprecated — ignored. Use `VAULT_CONTEXT_MODE` instead. |
 | `MCP_TRANSPORT_TYPE` | `stdio` | Transport: `stdio` (single client) or `sse` (multi-client HTTP) |

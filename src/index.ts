@@ -32,6 +32,8 @@ import {
   type VaultContextMode,
 } from "./use-cases/vault-context-config.js";
 import { extractVaultScopeFromFrontmatter } from "./use-cases/vault-scope.js";
+import { buildVaultRegistryFromConfig } from "./use-cases/vault-registry-config.js";
+import type { VaultRegistry } from "./use-cases/vault-registry.js";
 
 export const DEFAULT_VAULT_SCOPE = "general markdown notes vault";
 
@@ -115,6 +117,15 @@ export function createServerFactory(
   const unregisterForServer = (_server: ReturnType<typeof createMcpServer>) => {
   };
   return { factory, unregisterForServer };
+}
+
+export function initializeVaultRegistry(
+  env: NodeJS.ProcessEnv,
+): VaultRegistry {
+  const registry = buildVaultRegistryFromConfig(env);
+  const vaults = registry.list();
+  console.error(`Vault registry: ${vaults.length} configured vault(s)`);
+  return registry;
 }
 
 /** Minimal surface of `process` the shutdown wiring needs. */
@@ -207,6 +218,7 @@ async function createEmbeddingProvider(): Promise<IEmbeddingProvider> {
 async function main(): Promise<void> {
   const vaultRoot = process.env["VAULT_PATH"] ?? "/vault";
   const config = parseVaultContextConfig(process.env);
+  const vaultRegistry = initializeVaultRegistry(process.env);
   logDeprecationWarning(config);
   const transportType = parseTransportType(
     process.env["MCP_TRANSPORT_TYPE"],
@@ -275,6 +287,7 @@ async function main(): Promise<void> {
     backlinkIndex,
     indexer,
     getVaultScope,
+    vaultRegistry,
   });
 
   indexer

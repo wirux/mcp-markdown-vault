@@ -31,6 +31,7 @@ import { dumpFrontmatterYaml, mergeFrontmatterYaml } from "../domain/value-objec
 import { OverviewManager } from "../use-cases/overview-manager.js";
 import { VaultStatsComposer } from "../use-cases/vault-stats.js";
 import { VaultOverviewResourceComposer } from "../use-cases/vault-resource-overview.js";
+import type { VaultRegistry } from "../use-cases/vault-registry.js";
 
 export interface McpDependencies {
   fsAdapter: IFileSystemAdapter;
@@ -38,6 +39,7 @@ export interface McpDependencies {
   embedder: IEmbeddingProvider;
   workflow: WorkflowStateMachine;
   vaultRoot: string;
+  vaultRegistry?: VaultRegistry | undefined;
   backlinkIndex?: BacklinkIndexService | undefined;
   indexer?: VaultIndexer | undefined;
   instructions?: string | undefined;
@@ -97,6 +99,29 @@ export function createMcpServer(deps: McpDependencies): McpServer {
   const getVaultScope = deps.getVaultScope ?? (() => "general markdown notes vault");
   const vaultScope = getVaultScope();
   const vaultOrientationHint = "Read vault://overview resource for full vault context, search strategy, workflow guidance, and conventions.";
+
+  // ── vaults tool (only with configured VAULT_PATHS) ──────────────
+
+  const registeredVaults = deps.vaultRegistry?.list() ?? [];
+  if (registeredVaults.length > 0) {
+    server.registerTool("vaults", {
+      title: "Vaults",
+      description:
+        `List configured vaults. Vault scope: ${vaultScope}. Action: list. Call this before vault-specific operations.`,
+      inputSchema: {
+        action: z.enum(["list"]),
+      },
+    }, async () => {
+      return wrapTool(deps.workflow, "vaults", takePrimingContext(), async () => ({
+        vaults: registeredVaults.map((vault) => ({
+          name: vault.name,
+          rootPath: vault.rootPath,
+          ...(vault.description ? { description: vault.description } : {}),
+        })),
+        count: registeredVaults.length,
+      }));
+    });
+  }
 
   // ── vault tool ──────────────────────────────────────────────────
 
