@@ -116,15 +116,15 @@ afterEach(async () => {
 // ── Tool listing ──────────────────────────────────────────────────
 
 describe("MCP Server — tool listing", () => {
-  it("exposes exactly 6 tools", async () => {
+  it("exposes exactly 5 tools without a vault registry", async () => {
     const result = await client.listTools();
-    expect(result.tools.length).toBe(6);
+    expect(result.tools.length).toBe(5);
   });
 
-  it("exposes vault, edit, view, workflow, system, tresor tools", async () => {
+  it("exposes vault, edit, view, workflow, system tools", async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name).sort();
-    expect(names).toEqual(["edit", "system", "tresor", "vault", "view", "workflow"]);
+    expect(names).toEqual(["edit", "system", "vault", "view", "workflow"]);
   });
 
   it("all tools have descriptions", async () => {
@@ -142,7 +142,7 @@ describe("MCP Server — tool listing", () => {
   });
 });
 
-describe("MCP Server — tresor tool", () => {
+describe("MCP Server — vaults tool", () => {
   it("lists configured vaults", async () => {
     const fsAdapter = await LocalFileSystemAdapter.create(tmpDir);
     const server = createMcpServer({
@@ -159,8 +159,13 @@ describe("MCP Server — tresor tool", () => {
     await localClient.connect(clientTransport);
 
     try {
+      const { tools } = await localClient.listTools();
+      const vaultsTool = tools.find((t) => t.name === "vaults");
+      expect(tools.length).toBe(6);
+      expect(vaultsTool?.description).toContain("test vault");
+
       const result = await localClient.callTool({
-        name: "tresor",
+        name: "vaults",
         arguments: { action: "list" },
       });
       const parsed = JSON.parse(
@@ -180,17 +185,21 @@ describe("MCP Server — tresor tool", () => {
   });
 });
 
-describe("MCP Server — tresor unconfigured", () => {
-  it("returns an empty list when no registry is configured", async () => {
-    const result = await client.callTool({
-      name: "tresor",
-      arguments: { action: "list" },
-    });
-    const parsed = JSON.parse(
-      (result.content as Array<{ type: string; text: string }>)[0]!.text,
-    ) as { result: { vaults: unknown[]; count: number } };
+describe("MCP Server — vaults tool without configured vaults", () => {
+  it("is not registered for an empty registry", async () => {
+    const server = createMcpServer({ ...deps, vaultRegistry: new VaultRegistry() });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const localClient = new Client({ name: "empty-registry-client", version: "1.0.0" });
+    await server.connect(serverTransport);
+    await localClient.connect(clientTransport);
 
-    expect(parsed.result).toEqual({ vaults: [], count: 0 });
+    try {
+      const { tools } = await localClient.listTools();
+      expect(tools.map((t) => t.name)).not.toContain("vaults");
+    } finally {
+      await localClient.close();
+      await server.close();
+    }
   });
 });
 

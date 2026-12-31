@@ -111,35 +111,28 @@ export function createMcpServer(deps: McpDependencies): McpServer {
   const vaultScope = getVaultScope();
   const vaultOrientationHint = "Read vault://overview resource for full vault context, search strategy, workflow guidance, and conventions.";
 
-  server.registerTool("tresor", {
-    title: "Tresor",
-    description:
-      `List configured vaults. Vault scope: ${vaultScope}. Action: list. Call this before vault-specific operations when configured vaults are available.`,
-    inputSchema: {
-      action: z.enum(["list"]),
-    },
-  }, async ({ action }) => {
-    return wrapTool(deps.workflow, "tresor", takePrimingContext(), async () => {
-      if (action !== "list") {
-        throw new InvalidArgumentError("action");
-      }
+  // ── vaults tool (only with configured VAULT_PATHS) ──────────────
 
-      const registry = deps.vaultRegistry;
-      if (!registry) {
-        return { vaults: [], count: 0 };
-      }
-
-      const vaultList = registry.list();
-      return {
-        vaults: vaultList.map((vault) => ({
+  const registeredVaults = deps.vaultRegistry?.list() ?? [];
+  if (registeredVaults.length > 0) {
+    server.registerTool("vaults", {
+      title: "Vaults",
+      description:
+        `List configured vaults. Vault scope: ${vaultScope}. Action: list. Call this before vault-specific operations.`,
+      inputSchema: {
+        action: z.enum(["list"]),
+      },
+    }, async () => {
+      return wrapTool(deps.workflow, "vaults", takePrimingContext(), async () => ({
+        vaults: registeredVaults.map((vault) => ({
           name: vault.name,
           rootPath: vault.rootPath,
           ...(vault.description ? { description: vault.description } : {}),
         })),
-        count: vaultList.length,
-      };
+        count: registeredVaults.length,
+      }));
     });
-  });
+  }
 
   // ── vault tool ──────────────────────────────────────────────────
 

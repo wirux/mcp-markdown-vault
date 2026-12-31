@@ -80,7 +80,7 @@
 | 👁️ **view** | `search` `global_search` `semantic_search` `outline` `read` `frontmatter_get` `bulk_read` `backlinks` | Fragment retrieval, cross-vault search, hybrid semantic search, read by heading, frontmatter read, bulk read, backlinks |
 | 🔄 **workflow** | `status` `transition` `history` `reset` | Petri net state machine control |
 | ⚙️ **system** | `status` `reindex` `refresh` `overview` `overview_status` `prepare_overview` `save_overview` | Server health, indexing info, vault structure overview, assisted overview rebuild |
-| 🗂️ **tresor** | `list` | List vaults registered through `VAULT_PATHS` |
+| 🗂️ **vaults** | `list` | List vaults registered through `VAULT_PATHS` (only available when `VAULT_PATHS` is set) |
 
 > All tool responses include contextual hints based on the current workflow state.
 
